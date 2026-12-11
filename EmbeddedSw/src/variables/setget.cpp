@@ -2,6 +2,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
+#include <HardwareSerial.h>
 
 // Define a struct to encapsulate each variable
 typedef struct
@@ -142,6 +143,10 @@ long globalVar_get(VarNames varName, long *age)
             *age = xTaskGetTickCount() * portTICK_PERIOD_MS - vars[varName].lastUpdate;
         }
         xSemaphoreGive(vars[varName].sem);
+        // if (varName == rawDistFront)
+        // {
+        //   Serial.printf("[SENSORS] UF:%ld\n", value);
+        // }
     } else {
         // Timeout occurred
         if (age) *age = 99999; // Very old age to indicate timeout
