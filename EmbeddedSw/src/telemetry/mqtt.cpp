@@ -69,16 +69,16 @@ void Mqtt::send(const char* topic, const char* message)
 
     char fullTopic[64];
     snprintf(fullTopic, sizeof(fullTopic), "%s/%s", this->chipId, topic);
-    Serial.printf("Publishing to topic: %s (message length: %u)\n", fullTopic, (unsigned)strlen(message));
+    // Serial.printf("Publishing to topic: %s (message length: %u)\n", fullTopic, (unsigned)strlen(message));
     
     bool success = mqttClient.publish(fullTopic, message);
     mqttClient.loop();
     
-    if (success) {
-        Serial.printf("✅ MQTT publish successful => topic: %s\n", topic);
-    } else {
-        Serial.printf("❌ MQTT publish FAILED => topic: %s (connection state: %d)\n", topic, mqttClient.state());
-    }
+    // if (success) {
+    //     Serial.printf("✅ MQTT publish successful => topic: %s\n", topic);
+    // } else {
+    //     Serial.printf("❌ MQTT publish FAILED => topic: %s (connection state: %d)\n", topic, mqttClient.state());
+    // }
 }
 
 void Mqtt::loop()

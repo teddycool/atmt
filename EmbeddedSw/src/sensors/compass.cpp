@@ -319,7 +319,7 @@ static void compass_task(void *pvParameters)
     // Debug output every 50 readings (every ~1 second)
     debugCounter++;
     if (debugCounter >= 50) {
-      Serial.printf("[MAG] Raw: X=%.2f, Y=%.2f, Z=%.2f uT\n", magx, magy, magz);
+      // Serial.printf("[MAG] Raw: X=%.2f, Y=%.2f, Z=%.2f uT\n", magx, magy, magz);
       debugCounter = 0;
     }
 
@@ -346,15 +346,14 @@ static void compass_task(void *pvParameters)
     static int filteredDebugCounter = 0;
     filteredDebugCounter++;
     if (filteredDebugCounter >= 100) {
-      Serial.printf("[MAG] Filtered: X=%.2f, Y=%.2f, Z=%.2f uT\n", 
-                    filteredMagX, filteredMagY, filteredMagZ);
+      // Serial.printf("[MAG] Filtered: X=%.2f, Y=%.2f, Z=%.2f uT\n", filteredMagX, filteredMagY, filteredMagZ);
       
       // Calculate and validate compass heading
       float magnitude = sqrt(filteredMagX * filteredMagX + filteredMagY * filteredMagY);
       if (magnitude > 1.0f) { // Only calculate if we have sufficient magnetic field
         float heading = atan2(filteredMagY, filteredMagX) * 180.0 / PI;
         if (heading < 0) heading += 360.0;
-        Serial.printf("[MAG] Heading: %.1f° (magnitude: %.1f uT)\n", heading, magnitude);
+        // Serial.printf("[MAG] Heading: %.1f° (magnitude: %.1f uT)\n", heading, magnitude);
       } else {
         Serial.println("[MAG] Warning: Insufficient magnetic field for compass");
       }

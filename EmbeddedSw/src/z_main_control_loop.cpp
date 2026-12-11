@@ -24,6 +24,8 @@
 #include <secrets.h>
 #include <atmio.h>
 
+#include <z_main_control_loop.h>
+
 // Global objects
 Usensor ultraSound;
 ACCsensor accelSensor;
@@ -35,125 +37,7 @@ Mqtt mqtt;
 char chipId[17];  // Fixed size char array for chip ID (16 hex chars + null terminator)
 long int age;
 
-// -----------------------------
-// Configuration
-// -----------------------------
-enum class RunMode {
-  REAL,     // Minimal serial output for production
-  DEBUG     // Full serial output for development
-};
-
-struct ControlConfig {
-  // Distances in cm
-  float frontStopDist = 20.0f;
-  float sideMinDist   = 6.0f;
-
-  // Corridor-centering
-  float centerDeadband = 3.0f;     // |UR - UL| below this => go straight
-  uint8_t steerHoldSamples = 3;    // hysteresis before changing steering
-
-  // PWM
-  int pwmExplore = 95;
-  int pwmSlow    = 95;
-  int pwmReverse = -95;
-
-  // Timing
-  uint32_t telemetryPeriodMs = 500;  
-  uint32_t recoverReverseMs  = 1500;
-  uint32_t recoverTurnMs     = 1000;
-  uint32_t stuckFrontMs      = 500;
-
-  // Filtering
-  float usAlpha = 0.35f;          // exponential smoothing factor
-  float imuAlpha = 0.25f;
-  
-  // Run mode
-  RunMode runMode = RunMode::REAL;  // Set to REAL for production
-};
-
 ControlConfig cfg;
-
-// -----------------------------
-// Basic types
-// -----------------------------
-enum class Mode {
-  IDLE,
-  EXPLORE,
-  RECOVER,
-  STOP
-};
-
-enum class SteerCmd {
-  LEFT,
-  STRAIGHT,
-  RIGHT
-};
-
-struct RawSensors {
-  float ul = NAN;       // ultrasonic left
-  float ur = NAN;       // ultrasonic right
-  float uf = NAN;       // ultrasonic front
-  float ub = NAN;       // ultrasonic back
-  float yawRate = NAN;  // deg/s
-  float gyX = NAN;      // gyro X
-  float gyY = NAN;      // gyro Y
-  float gyZ = NAN;      // gyro Z
-  float heading = NAN;  // deg
-  // Compass values
-  float magX = NAN;     // magnetic field X
-  float magY = NAN;     // magnetic field Y
-  float magZ = NAN;     // magnetic field Z
-  float compass = NAN;  // calculated compass heading
-  // Accelerometer values
-  float accX = NAN;     // acceleration X
-  float accY = NAN;     // acceleration Y
-  float accZ = NAN;     // acceleration Z
-};
-
-struct FilteredSensors {
-  float ul = NAN;
-  float ur = NAN;
-  float uf = NAN;
-  float ub = NAN;
-  float yawRate = NAN;
-  float gyX = NAN;
-  float gyY = NAN;
-  float gyZ = NAN;
-  float heading = NAN;
-  // Compass values
-  float magX = NAN;
-  float magY = NAN;
-  float magZ = NAN;
-  float compass = NAN;
-  // Accelerometer values
-  float accX = NAN;
-  float accY = NAN;
-  float accZ = NAN;
-};
-
-struct Features {
-  float width = NAN;         // ul + ur
-  float centerError = NAN;   // ur - ul
-  bool frontBlocked = false;
-  bool rearBlocked = false;
-  bool narrow = false;
-};
-
-struct Command {
-  int motorPwm = 0;                  // negative = reverse
-  SteerCmd steer = SteerCmd::STRAIGHT;
-};
-
-struct TelemetryFrame {
-  uint32_t seq = 0;
-  uint32_t tMs = 0;
-  Mode mode = Mode::IDLE;
-
-  RawSensors raw;
-  FilteredSensors filt;
-  Features feat;
-  Command cmd;
-};
 
 // -----------------------------
 // Global state
@@ -231,11 +115,11 @@ float readUltrasonicRightCm()  {
   return (float)val;
 }
 float readUltrasonicFrontCm()  { 
-  long val = globalVar_get(rawDistFront, &age); 
+  long val = globalVar_get(rawDistFront, &age);
   return (float)val;
 }
 float readUltrasonicBackCm()   { 
-  long val = globalVar_get(rawDistBack, &age); 
+  long val = globalVar_get(rawDistBack, &age);
   return (float)val;
 }
 float readYawRateDegPerSec()   { 
@@ -363,6 +247,7 @@ void publishTelemetry(const TelemetryFrame& t) {
     "\"truck_id\":\"%s\","
     "\"seq\":%u,"
     "\"t_ms\":%lu,"
+    "\"free_heap\":%u,"
     "\"mode\":\"%s\","
     "\"ul\":%.1f,"
     "\"ur\":%.1f,"
@@ -386,7 +271,7 @@ void publishTelemetry(const TelemetryFrame& t) {
     "\"cmd_pwm\":%d,"
     "\"cmd_steer\":\"%s\""
     "}",
-    chipId, (unsigned)t.seq, (unsigned long)t.tMs, modeToString(t.mode),
+    chipId, (unsigned)t.seq, (unsigned long)t.tMs, (unsigned)t.freeHeap, modeToString(t.mode),
     t.filt.ul, t.filt.ur, t.filt.uf, t.filt.ub,
     t.filt.yawRate, t.filt.gyX, t.filt.gyY, t.filt.gyZ,
     t.filt.heading, t.filt.compass,
@@ -598,6 +483,7 @@ void maybePublishTelemetry(uint32_t nowMs) {
   TelemetryFrame t;
   t.seq = g_seq++;
   t.tMs = nowMs;
+  t.freeHeap = (uint32_t)ESP.getFreeHeap();
   t.mode = g_mode;
   t.raw = g_raw;
   t.filt = g_filt;
@@ -921,9 +807,9 @@ void loop() {
         filterSensors(g_raw, g_filt);
         deriveFeatures(g_filt, g_feat);
 
-        if (counter % 3000 == 0) {
-          Serial.printf("[SENSORS] UL:%.1f UR:%.1f UF:%.1f UB:%.1f\n", g_raw.ul, g_raw.ur, g_raw.uf, g_raw.ub);
-        }
+        // if (counter % 3000 == 0) {
+        //   Serial.printf("[SENSORS] UL:%d UR:%d UF:%d UB:%d\n", g_raw.ul, g_raw.ur, g_raw.uf, g_raw.ub);
+        // }
       } catch (...) {
         Serial.println("[ERROR] Sensor read failed");
       }
@@ -956,7 +842,7 @@ void loop() {
   }
 
   if (ESP.getFreeHeap() > 4000) {
-    applyCommand(g_cmd);
+    // applyCommand(g_cmd);
   } else {
     motor.driving(0);
     steer.Straight();
@@ -971,6 +857,7 @@ void loop() {
       TelemetryFrame telemetry;
       telemetry.seq = ++g_seq;
       telemetry.tMs = nowMs;
+      telemetry.freeHeap = (uint32_t)ESP.getFreeHeap();
       telemetry.mode = g_mode;
       telemetry.raw = g_raw;
       telemetry.filt = g_filt;
